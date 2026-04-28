@@ -2,9 +2,13 @@ package tenbeggar.github.io.canal.processor;
 
 import com.alibaba.otter.canal.protocol.CanalEntry;
 import com.alibaba.otter.canal.protocol.Message;
-import tenbeggar.github.io.canal.CanalProperties;
+import org.springframework.core.convert.ConversionService;
+import org.springframework.util.CollectionUtils;
+import tenbeggar.github.io.canal.config.CanalClientProperties;
 import tenbeggar.github.io.canal.handler.CanalMessageHandler;
 import tenbeggar.github.io.canal.handler.CanalMessageHandlerAdapter;
+import tenbeggar.github.io.canal.interceptor.CanalMessageHandlerExecutionChain;
+import tenbeggar.github.io.canal.interceptor.CanalMessageHandlerInterceptorRegistry;
 import tenbeggar.github.io.canal.utils.CanalMessage;
 import tenbeggar.github.io.canal.utils.CanalMessagePool;
 import tenbeggar.github.io.canal.utils.CanalMessageType;
@@ -12,6 +16,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.DisposableBean;
 
+import javax.annotation.Nonnull;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -27,46 +32,36 @@ public class ParallelCanalMessageProcessor implements CanalMessageProcessor, Dis
 
     private final Logger log = LoggerFactory.getLogger(ParallelCanalMessageProcessor.class);
 
-    private final CanalProperties.MessageProcessorConfig messageProcessorConfig;
-
+    private final CanalClientProperties canalClientProperties;
     private final List<CanalMessageHandler> canalMessageHandlers;
+    private final CanalMessageHandlerInterceptorRegistry canalMessageHandlerInterceptorRegistry;
+    private final CanalMessageHandlerExecutionChain canalMessageHandlerExecutionChain;
+
+    private final ConversionService conversionService;
+
     private final List<CanalMessageHandlerAdapter> canalMessageHandlerAdapters;
     private final Map<String, List<CanalMessageHandlerAdapter>> databaseTableCanalMessageProcessorAdapterMap;
-
-    private final CanalMessageFailureProcessor canalMessageFailureProcessor;
 
     // 线程池配置
     private final ExecutorService executorService;
     // 对象池配置
     private final CanalMessagePool canalMessagePool;
 
-    public ParallelCanalMessageProcessor(CanalProperties canalProperties, List<CanalMessageHandler> canalMessageHandlers) {
-        this(canalProperties, canalMessageHandlers, new DefaultCanalMessageFailureProcessor());
-    }
-
-    public ParallelCanalMessageProcessor(CanalProperties canalProperties, List<CanalMessageHandler> canalMessageHandlers, CanalMessageFailureProcessor canalMessageFailureProcessor) {
-        if (canalProperties == null) {
-            throw new CanalMessageProcessorException("CanalProperties cannot be null");
-        } else {
-            if (canalProperties.getClients() == null || canalProperties.getClients().isEmpty()) {
-                throw new CanalMessageProcessorException("simple-canal.clients cannot be empty, please configure at least one client");
-            }
-            if (canalProperties.getMessageProcessor() == null) {
-                throw new CanalMessageProcessorException("simple-canal.message-processor cannot be null");
-            }
+    public ParallelCanalMessageProcessor(CanalClientProperties canalClientProperties, List<CanalMessageHandler> canalMessageHandlers, CanalMessageHandlerInterceptorRegistry canalMessageHandlerInterceptorRegistry, ConversionService conversionService) {
+        if (canalClientProperties == null) {
+            throw new CanalMessageProcessorException("simple-canal.clients cannot be empty, please configure at least one client");
         }
-        if (canalMessageHandlers == null || canalMessageHandlers.isEmpty()) {
+        if (CollectionUtils.isEmpty(canalMessageHandlers)) {
             throw new CanalMessageProcessorException("CanalMessageHandlers cannot be empty");
         }
-        if (canalMessageFailureProcessor == null) {
-            throw new CanalMessageProcessorException("CanalMessageFailureProcessor cannot be null");
-        }
 
-        this.messageProcessorConfig = canalProperties.getMessageProcessor();
-        this.canalMessageFailureProcessor = canalMessageFailureProcessor;
-
+        this.canalClientProperties = canalClientProperties;
         this.canalMessageHandlers = canalMessageHandlers;
-        this.canalMessageHandlerAdapters = this.canalMessageHandlers.stream().map(canalMessageHandler -> new CanalMessageHandlerAdapter(canalMessageHandler)).toList();
+        this.canalMessageHandlerInterceptorRegistry = canalMessageHandlerInterceptorRegistry;
+        this.canalMessageHandlerExecutionChain = new CanalMessageHandlerExecutionChain(canalMessageHandlerInterceptorRegistry);
+        this.conversionService = conversionService;
+
+        this.canalMessageHandlerAdapters = this.canalMessageHandlers.stream().map(canalMessageHandler -> new CanalMessageHandlerAdapter(canalMessageHandler, canalMessageHandlerExecutionChain, conversionService)).toList();
         this.databaseTableCanalMessageProcessorAdapterMap = this.canalMessageHandlerAdapters.stream().collect(Collectors.groupingByConcurrent(CanalMessageHandlerAdapter::getDatabaseTableName));
         this.canalMessageHandlerAdapters.forEach(canalMessageHandlerAdapter ->
                 log.info("{} registered successfully: databaseTableName={}, entity={}",
@@ -88,11 +83,7 @@ public class ParallelCanalMessageProcessor implements CanalMessageProcessor, Dis
         );
 
         // 创建对象池
-        int totalBatchSize = 0;
-        for (CanalProperties.CanalConfig canalConfig : canalProperties.getClients().values()) {
-            totalBatchSize += canalConfig.getBatchSize();
-        }
-        this.canalMessagePool = new CanalMessagePool(totalBatchSize);
+        this.canalMessagePool = new CanalMessagePool(canalClientProperties.getBatchSize());
 
         log.info("ParallelCanalMessageProcessor initialized with thread pool={}", poolSize);
     }
@@ -138,46 +129,19 @@ public class ParallelCanalMessageProcessor implements CanalMessageProcessor, Dis
     /**
      * 处理单个表的所有消息
      */
-    private void databaseTableProcessTask(String databaseTableName, List<CanalMessage> messages) {
-        log.debug("Processing messages for databaseTableName: {}, count={}", databaseTableName, messages.size());
+    private void databaseTableProcessTask(String databaseTableName, List<CanalMessage> canalMessages) {
+        log.debug("Processing messages for databaseTableName: {}, count={}", databaseTableName, canalMessages.size());
 
         List<CanalMessageHandlerAdapter> canalMessageHandlerAdapters = databaseTableCanalMessageProcessorAdapterMap.get(databaseTableName);
-        if (canalMessageHandlerAdapters == null || canalMessageHandlerAdapters.isEmpty()) {
+        if (CollectionUtils.isEmpty(canalMessageHandlerAdapters)) {
             log.error("CanalMessageHandler does not exist: databaseTableName={}", databaseTableName);
             return;
         }
 
         // 为每个处理器顺序处理消息
         canalMessageHandlerAdapters.forEach(canalMessageHandlerAdapter ->
-                processWithRetry(canalMessageHandlerAdapter, messages)
+                canalMessages.forEach(canalMessageHandlerAdapter::process)
         );
-    }
-
-    /**
-     * 带重试的消息处理
-     */
-    private void processWithRetry(CanalMessageHandlerAdapter canalMessageHandlerAdapter, List<CanalMessage> messages) {
-        for (CanalMessage message : messages) {
-            int retryCount = 0;
-            Throwable throwable = null;
-            while (retryCount < messageProcessorConfig.getRetryCount()) {
-                try {
-                    canalMessageHandlerAdapter.process(message);
-                    break;
-                } catch (Throwable t) {
-                    retryCount++;
-                    throwable = t;
-                    log.warn("{} process messages failed: databaseTableName={}, retry count: {}",
-                            canalMessageHandlerAdapter.getCanalMessageHandler().getClass().getName(),
-                            canalMessageHandlerAdapter.getDatabaseTableName(),
-                            retryCount, t);
-                }
-            }
-            // 重试次数用尽，记录错误
-            if (retryCount == messageProcessorConfig.getRetryCount()) {
-                canalMessageFailureProcessor.processFailure(canalMessageHandlerAdapter.getCanalMessageHandler(), message, throwable);
-            }
-        }
     }
 
     /**
@@ -205,8 +169,7 @@ public class ParallelCanalMessageProcessor implements CanalMessageProcessor, Dis
                         }
                     }
                 } catch (Exception e) {
-                    log.error("Parse canal entry error", e);
-                    throw new CanalMessageProcessorException("Failed to parse canal entry", e);
+                    throw new CanalMessageProcessorException("Parse canal entry error", e);
                 }
             }
         }
@@ -277,7 +240,7 @@ public class ParallelCanalMessageProcessor implements CanalMessageProcessor, Dis
         private final String namePrefix = "parallel-table-processor-";
 
         @Override
-        public Thread newThread(Runnable runnable) {
+        public Thread newThread(@Nonnull Runnable runnable) {
             Thread thread = new Thread(runnable, namePrefix + threadNumber.getAndIncrement());
             thread.setDaemon(false);
             thread.setPriority(Thread.NORM_PRIORITY);
@@ -285,13 +248,24 @@ public class ParallelCanalMessageProcessor implements CanalMessageProcessor, Dis
         }
     }
 
-    // Getter方法
-    public CanalProperties.MessageProcessorConfig getMessageProcessorConfig() {
-        return messageProcessorConfig;
+    public CanalClientProperties getCanalClientConfig() {
+        return canalClientProperties;
     }
 
     public List<CanalMessageHandler> getCanalMessageHandlers() {
         return canalMessageHandlers;
+    }
+
+    public CanalMessageHandlerInterceptorRegistry getCanalMessageHandlerInterceptorRegistry() {
+        return canalMessageHandlerInterceptorRegistry;
+    }
+
+    public CanalMessageHandlerExecutionChain getCanalMessageHandlerExecutionChain() {
+        return canalMessageHandlerExecutionChain;
+    }
+
+    public ConversionService getConversionService() {
+        return conversionService;
     }
 
     public List<CanalMessageHandlerAdapter> getCanalMessageHandlerAdapters() {
@@ -300,10 +274,6 @@ public class ParallelCanalMessageProcessor implements CanalMessageProcessor, Dis
 
     public Map<String, List<CanalMessageHandlerAdapter>> getDatabaseTableCanalMessageProcessorAdapterMap() {
         return databaseTableCanalMessageProcessorAdapterMap;
-    }
-
-    public CanalMessageFailureProcessor getCanalMessageFailureProcessor() {
-        return canalMessageFailureProcessor;
     }
 
     public ExecutorService getExecutorService() {

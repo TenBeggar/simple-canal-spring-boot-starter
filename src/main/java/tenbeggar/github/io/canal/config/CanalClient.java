@@ -1,4 +1,4 @@
-package tenbeggar.github.io.canal;
+package tenbeggar.github.io.canal.config;
 
 import com.alibaba.otter.canal.client.CanalConnector;
 import com.alibaba.otter.canal.client.CanalConnectors;
@@ -6,7 +6,6 @@ import com.alibaba.otter.canal.protocol.Message;
 import tenbeggar.github.io.canal.processor.CanalMessageProcessor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.context.SmartLifecycle;
 import org.springframework.util.StringUtils;
 
 import java.net.InetSocketAddress;
@@ -14,73 +13,68 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
-public class CanalClient implements SmartLifecycle {
+public class CanalClient {
 
     private final Logger log = LoggerFactory.getLogger(CanalClient.class);
 
-    private final String clientName;
-    private final CanalProperties.CanalConfig canalConfig;
+    private final String canalClientName;
+    private final CanalClientProperties canalClientProperties;
     private final CanalMessageProcessor canalMessageProcessor;
 
     private CanalConnector canalConnector;
     private ExecutorService executorService;
     private volatile boolean running = false;
 
-    public CanalClient(CanalProperties.CanalConfig canalConfig, CanalMessageProcessor canalMessageProcessor) {
-        this("default", canalConfig, canalMessageProcessor);
-    }
-
-    public CanalClient(String clientName, CanalProperties.CanalConfig canalConfig, CanalMessageProcessor canalMessageProcessor) {
-        this.clientName = clientName;
-        this.canalConfig = canalConfig;
+    public CanalClient(String canalClientName, CanalClientProperties canalClientProperties, CanalMessageProcessor canalMessageProcessor) {
+        this.canalClientName = canalClientName;
+        this.canalClientProperties = canalClientProperties;
         this.canalMessageProcessor = canalMessageProcessor;
     }
 
     /**
      * 启动Canal客户端
      */
-    @Override
     public void start() {
         if (running) {
             return;
         }
-        log.info("Canal client starting...");
+        log.info("CanalClient({}) starting...", canalClientName);
 
         // 创建连接器
-        if (StringUtils.hasText(canalConfig.getZkServers())) {
+        if (StringUtils.hasText(canalClientProperties.getZkServers())) {
             // 集群模式(zookeeper)
             canalConnector = CanalConnectors.newClusterConnector(
-                    canalConfig.getZkServers(),
-                    canalConfig.getDestination(),
-                    canalConfig.getUsername(),
-                    canalConfig.getPassword()
+                    canalClientProperties.getZkServers(),
+                    canalClientProperties.getDestination(),
+                    canalClientProperties.getUsername(),
+                    canalClientProperties.getPassword()
             );
         } else {
             // 单机模式
             canalConnector = CanalConnectors.newSingleConnector(
                     new InetSocketAddress(
-                            canalConfig.getHost(),
-                            canalConfig.getPort()
+                            canalClientProperties.getHost(),
+                            canalClientProperties.getPort()
                     ),
-                    canalConfig.getDestination(),
-                    canalConfig.getUsername(),
-                    canalConfig.getPassword()
+                    canalClientProperties.getDestination(),
+                    canalClientProperties.getUsername(),
+                    canalClientProperties.getPassword()
             );
         }
         canalConnector.connect();
-        canalConnector.subscribe(canalConfig.getSubscribe());
+        canalConnector.subscribe(canalClientProperties.getSubscribe());
         canalConnector.rollback();
 
         running = true;
 
         executorService = Executors.newSingleThreadExecutor(r -> {
-            Thread t = new Thread(r, "canal-client-" + clientName);
+            Thread t = new Thread(r, "canal-client-" + canalClientName);
             t.setDaemon(true);
             return t;
         });
         executorService.execute(this::process);
 
-        log.info("Canal client started successfully");
+        log.info("CanalClient({}) started successfully", canalClientName);
     }
 
     /**
@@ -88,12 +82,12 @@ public class CanalClient implements SmartLifecycle {
      */
     private void process() {
         int retry = 0;
-        while (running && (canalConfig.getReconnectCount() < 0 || retry <= canalConfig.getReconnectCount())) {
+        while (running && (canalClientProperties.getReconnectCount() < 0 || retry <= canalClientProperties.getReconnectCount())) {
             try {
                 // 获取指定数量的数据
                 Message message = canalConnector.getWithoutAck(
-                        canalConfig.getBatchSize(),
-                        canalConfig.getTimeout(),
+                        canalClientProperties.getBatchSize(),
+                        canalClientProperties.getTimeout(),
                         TimeUnit.MILLISECONDS
                 );
 
@@ -113,19 +107,19 @@ public class CanalClient implements SmartLifecycle {
 
                 // 成功处理后重置重试次数
                 retry = 0;
-            } catch (Exception e) {
-                log.error("Error fetching canal message, retry count: {}", retry, e);
+            } catch (Throwable error) {
+                log.error("CanalClient({}) Error fetching canal message, retry count: {}", canalClientName, retry, error);
                 retry++;
 
                 // 等待后重试
                 try {
                     long sleepTime;
-                    if (canalConfig.getReconnectCount() < 0) {
-                        sleepTime = canalConfig.getReconnectMinInterval();
+                    if (canalClientProperties.getReconnectCount() < 0) {
+                        sleepTime = canalClientProperties.getReconnectMinInterval();
                     } else {
                         sleepTime = Math.min(
-                                (long) (canalConfig.getReconnectMinInterval() * Math.pow(2, retry - 1)),
-                                canalConfig.getReconnectMaxInterval()
+                                (long) (canalClientProperties.getReconnectMinInterval() * Math.pow(2, retry - 1)),
+                                canalClientProperties.getReconnectMaxInterval()
                         );
                     }
                     TimeUnit.MILLISECONDS.sleep(sleepTime);
@@ -134,7 +128,7 @@ public class CanalClient implements SmartLifecycle {
                 }
 
                 // 尝试重连
-                if (canalConfig.getReconnectCount() < 0 || retry <= canalConfig.getReconnectCount()) {
+                if (canalClientProperties.getReconnectCount() < 0 || retry <= canalClientProperties.getReconnectCount()) {
                     reconnect();
                 }
             }
@@ -145,24 +139,23 @@ public class CanalClient implements SmartLifecycle {
      * 连接器重新连接
      */
     private void reconnect() {
-        log.info("Canal client reconnecting...");
+        log.info("CanalClient({}) reconnecting...", canalClientName);
         try {
             canalConnector.disconnect();
             canalConnector.connect();
-            canalConnector.subscribe(canalConfig.getSubscribe());
+            canalConnector.subscribe(canalClientProperties.getSubscribe());
             canalConnector.rollback();
-            log.info("Canal client reconnected successfully");
+            log.info("CanalClient({}) reconnected successfully", canalClientName);
         } catch (Exception e) {
-            log.error("Canal client reconnected failed", e);
+            log.error("CanalClient({}) reconnected failed", canalClientName, e);
         }
     }
 
     /**
      * 停止Canal客户端
      */
-    @Override
     public void stop() {
-        log.info("Canal client stopping...");
+        log.info("CanalClient({}) stopping...", canalClientName);
         running = false;
         if (canalConnector != null) {
             canalConnector.disconnect();
@@ -173,23 +166,23 @@ public class CanalClient implements SmartLifecycle {
                 executorService.shutdownNow();
             }
         } catch (InterruptedException e) {
+            log.error("CanalClient({}) stop failed", canalClientName, e);
             executorService.shutdownNow();
             Thread.currentThread().interrupt();
         }
-        log.info("Canal client stopped");
+        log.info("CanalClient({}) stopped", canalClientName);
     }
 
-    @Override
     public boolean isRunning() {
         return running;
     }
 
-    public String getClientName() {
-        return clientName;
+    public String getCanalClientName() {
+        return canalClientName;
     }
 
-    public CanalProperties.CanalConfig getCanalConfig() {
-        return canalConfig;
+    public CanalClientProperties getCanalClientConfig() {
+        return canalClientProperties;
     }
 
     public CanalMessageProcessor getCanalMessageProcessor() {

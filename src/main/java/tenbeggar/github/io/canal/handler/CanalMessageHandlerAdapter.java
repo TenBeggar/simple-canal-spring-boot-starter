@@ -2,15 +2,12 @@ package tenbeggar.github.io.canal.handler;
 
 import tenbeggar.github.io.canal.annotation.TableField;
 import tenbeggar.github.io.canal.annotation.TableName;
+import tenbeggar.github.io.canal.interceptor.CanalMessageHandlerExecutionChain;
 import tenbeggar.github.io.canal.utils.CanalMessage;
-import tenbeggar.github.io.canal.utils.CanalMessageType;
-import tenbeggar.github.io.canal.utils.NameConverterUtils;
-import org.springframework.boot.autoconfigure.web.format.DateTimeFormatters;
-import org.springframework.boot.autoconfigure.web.format.WebConversionService;
 import org.springframework.core.ResolvableType;
 import org.springframework.core.annotation.AnnotatedElementUtils;
-import org.springframework.core.annotation.AnnotationUtils;
 import org.springframework.core.convert.ConversionService;
+import tenbeggar.github.io.canal.utils.TypeVarHandle;
 
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
@@ -23,20 +20,25 @@ import java.util.Map;
 public class CanalMessageHandlerAdapter<T> {
 
     private final CanalMessageHandler<T> canalMessageHandler;
-    private final ConversionService conversionService;
+    private final CanalMessageHandlerExecutionChain canalMessageHandlerExecutionChain;
 
+    private final ConversionService conversionService;
     private final Class<T> entityClass;
+    private final String canalClientName;
     private final String databaseTableName;
     private final MethodHandle entityConstructor;
-    private final Map<String, TypeVarHandle> entityFieldMap = new HashMap<>();
+    private final Map<String, TypeVarHandle<?>> entityFieldMap = new HashMap<>();
 
+    private final CanalMessageContext<T> canalMessageContext;
 
-    public CanalMessageHandlerAdapter(CanalMessageHandler<T> canalMessageHandler) {
+    public CanalMessageHandlerAdapter(CanalMessageHandler<T> canalMessageHandler, CanalMessageHandlerExecutionChain canalMessageHandlerExecutionChain, ConversionService conversionService) {
         if (canalMessageHandler == null) {
             throw new CanalMessageHandlerException("CanalMessageHandler cannot be null");
         }
         this.canalMessageHandler = canalMessageHandler;
-        this.conversionService = new WebConversionService(new DateTimeFormatters());
+        this.canalMessageHandlerExecutionChain = canalMessageHandlerExecutionChain;
+
+        this.conversionService = conversionService;
 
         ResolvableType customCanalMessageHandler = ResolvableType.forInstance(canalMessageHandler).as(CanalMessageHandler.class);
         ResolvableType generic = customCanalMessageHandler.getGeneric(0);
@@ -51,7 +53,8 @@ public class CanalMessageHandlerAdapter<T> {
         if (tableName == null) {
             throw new CanalMessageHandlerException(String.format("Please set the @TableName for %s", resolve.getSimpleName()));
         }
-        this.databaseTableName = (String) AnnotationUtils.getValue(tableName, "value");
+        this.canalClientName = tableName.canalClientName();
+        this.databaseTableName = tableName.value();
 
         try {
             MethodHandles.Lookup lookup = MethodHandles.lookup();
@@ -60,101 +63,76 @@ public class CanalMessageHandlerAdapter<T> {
 
             Field[] declaredFields = resolve.getDeclaredFields();
             for (Field declaredField : declaredFields) {
-                String fieldName;
+                String fieldName = null;
                 TableField tableField = AnnotatedElementUtils.findMergedAnnotation(declaredField, TableField.class);
-                if (tableField == null) {
-                    fieldName = NameConverterUtils.camelToSnakeRegex(declaredField.getName());
-                } else {
-                    fieldName = (String) AnnotationUtils.getValue(tableField, "value");
+                if (tableField != null) {
+                    if (!tableField.exist()) {
+                        continue;
+                    }
+                    fieldName = tableField.value();
                 }
-
+                if (fieldName == null) {
+                    fieldName = camelToSnakeRegex(declaredField.getName());
+                }
                 MethodHandles.Lookup privateLookup = MethodHandles.privateLookupIn(resolve, lookup);
                 VarHandle varHandle = privateLookup.findVarHandle(resolve, declaredField.getName(), declaredField.getType());
-                TypeVarHandle typeVarHandle = new TypeVarHandle(declaredField.getType(), varHandle);
+                TypeVarHandle<?> typeVarHandle = new TypeVarHandle<>(declaredField.getType(), varHandle);
                 this.entityFieldMap.put(fieldName, typeVarHandle);
             }
+
+            this.canalMessageContext = new CanalMessageContext<>(
+                    this.canalMessageHandler, this.conversionService,
+                    this.canalClientName, this.databaseTableName,
+                    this.entityClass, this.entityConstructor, this.entityFieldMap
+            );
+
         } catch (NoSuchMethodException noSuchMethodException) {
-            throw new CanalMessageHandlerException("Entity class must have a no-argument constructor");
+            throw new CanalMessageHandlerException("Entity class must have a no-argument constructor", noSuchMethodException);
         } catch (NoSuchFieldException | IllegalAccessException exception) {
             throw new CanalMessageHandlerException("Entity class parsing field failed", exception);
         }
     }
 
-    public void process(CanalMessage canalMessage) throws Throwable {
-        CanalMessageType canalMessageType = canalMessage.getCanalMessageType();
-        T beforeEntity = null;
-        T afterEntity = null;
-
-        switch (canalMessageType) {
-            case INSERT -> {
-                afterEntity = (T) this.entityConstructor.invoke();
-                for (Map.Entry<String, TypeVarHandle> entityField : this.entityFieldMap.entrySet()) {
-                    String afterValueStr = canalMessage.getAfterColumnMap().get(entityField.getKey());
-                    if (afterValueStr != null) {
-                        Object afterValue = this.conversionService.convert(afterValueStr, entityField.getValue().getType());
-                        entityField.getValue().getVarHandle().set(afterEntity, afterValue);
-                    }
-                }
+    public void process(CanalMessage canalMessage) {
+        if (this.canalMessageHandlerExecutionChain == null) {
+            try {
+                this.canalMessageHandler.process(canalMessage, this.canalMessageContext);
+            } catch (Throwable ignored) {
             }
-            case DELETE -> {
-                beforeEntity = (T) this.entityConstructor.invoke();
-                for (Map.Entry<String, TypeVarHandle> entityField : this.entityFieldMap.entrySet()) {
-                    String beforeValueStr = canalMessage.getBeforeColumnMap().get(entityField.getKey());
-                    if (beforeValueStr != null) {
-                        Object beforeValue = this.conversionService.convert(beforeValueStr, entityField.getValue().getType());
-                        entityField.getValue().getVarHandle().set(beforeEntity, beforeValue);
-                    }
-                }
-            }
-            default -> {
-                beforeEntity = (T) this.entityConstructor.invoke();
-                afterEntity = (T) this.entityConstructor.invoke();
-                for (Map.Entry<String, TypeVarHandle> entityField : this.entityFieldMap.entrySet()) {
-                    String beforeValueStr = canalMessage.getBeforeColumnMap().get(entityField.getKey());
-                    if (beforeValueStr != null) {
-                        Object beforeValue = this.conversionService.convert(beforeValueStr, entityField.getValue().getType());
-                        entityField.getValue().getVarHandle().set(beforeEntity, beforeValue);
-                    }
-                    String afterValueStr = canalMessage.getAfterColumnMap().get(entityField.getKey());
-                    if (afterValueStr != null) {
-                        Object afterValue = this.conversionService.convert(afterValueStr, entityField.getValue().getType());
-                        entityField.getValue().getVarHandle().set(afterEntity, afterValue);
-                    }
-                }
-            }
+            return;
         }
-
-        this.canalMessageHandler.process(canalMessageType, beforeEntity, afterEntity);
+        try {
+            // 前置处理
+            if (!this.canalMessageHandlerExecutionChain.applyPreHandle(canalMessage, this.canalMessageContext)) {
+                return;
+            }
+            // 业务处理
+            this.canalMessageHandler.process(canalMessage, this.canalMessageContext);
+            // 后置处理
+            this.canalMessageHandlerExecutionChain.applyPostHandle(canalMessage, this.canalMessageContext);
+        } catch (Throwable error) {
+            // 异常处理
+            this.canalMessageHandlerExecutionChain.applyOnError(canalMessage, this.canalMessageContext, error);
+            throw new RuntimeException(error);
+        }
     }
 
-    private class TypeVarHandle {
-        private Class type;
-        private VarHandle varHandle;
-
-        public TypeVarHandle(Class type, VarHandle varHandle) {
-            this.type = type;
-            this.varHandle = varHandle;
+    public static String camelToSnakeRegex(String camelCase) {
+        if (camelCase == null || camelCase.trim().isEmpty()) {
+            return camelCase;
         }
 
-        public Class getType() {
-            return type;
-        }
-
-        public void setType(Class type) {
-            this.type = type;
-        }
-
-        public VarHandle getVarHandle() {
-            return varHandle;
-        }
-
-        public void setVarHandle(VarHandle varHandle) {
-            this.varHandle = varHandle;
-        }
+        // (?<=[a-z])[A-Z] - 正则解释：在小写字母后的大写字母前插入下划线
+        return camelCase.trim().replaceAll("(?<=[a-z])[A-Z]", "_$0")
+                .toLowerCase();
     }
 
     public CanalMessageHandler<T> getCanalMessageHandler() {
         return canalMessageHandler;
+    }
+
+    public CanalMessageHandlerExecutionChain getCanalMessageHandlerExecutionChain() {
+        return canalMessageHandlerExecutionChain;
     }
 
     public ConversionService getConversionService() {
@@ -165,6 +143,10 @@ public class CanalMessageHandlerAdapter<T> {
         return entityClass;
     }
 
+    public String getCanalClientName() {
+        return canalClientName;
+    }
+
     public String getDatabaseTableName() {
         return databaseTableName;
     }
@@ -173,7 +155,11 @@ public class CanalMessageHandlerAdapter<T> {
         return entityConstructor;
     }
 
-    public Map<String, TypeVarHandle> getEntityFieldMap() {
+    public Map<String, TypeVarHandle<?>> getEntityFieldMap() {
         return entityFieldMap;
+    }
+
+    public CanalMessageContext<T> getCanalMessageContext() {
+        return canalMessageContext;
     }
 }

@@ -4,5 +4,5 @@ import com.alibaba.otter.canal.protocol.Message;
 
 public interface CanalMessageProcessor {
 
-    void processMessage(Message message) throws Exception;
+    void processMessage(Message message) throws Throwable;
 }

@@ -104,4 +104,16 @@ public class CanalMessage {
                 CanalEntry.Column::getName, CanalEntry.Column::getValue
         ));
     }
+
+    @Override
+    public String toString() {
+        return "CanalMessage{" +
+                "database='" + database + '\'' +
+                ", table='" + table + '\'' +
+                ", canalMessageType=" + canalMessageType +
+                ", executeTime=" + executeTime +
+                ", beforeColumnMap=" + beforeColumnMap +
+                ", afterColumnMap=" + afterColumnMap +
+                '}';
+    }
 }

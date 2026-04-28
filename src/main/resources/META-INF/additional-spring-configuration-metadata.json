@@ -2,105 +2,91 @@
   "properties": [
     {
       "name": "simple-canal.clients",
-      "type": "java.util.Map<java.lang.String, tenbeggar.github.io.canal.CanalProperties$CanalConfig>",
-      "description": "Canal客户端配置映射，key为自定义客户端名称，value为客户端配置",
-      "sourceType": "tenbeggar.github.io.canal.CanalProperties"
+      "type": "java.util.Map<java.lang.String, tenbeggar.github.io.canal.config.CanalClientProperties>",
+      "description": "CanalClient 客户端配置映射，key 为自定义客户端名称，value 为客户端配置",
+      "sourceType": "tenbeggar.github.io.canal.config.CanalProperties"
     },
     {
       "name": "simple-canal.clients.*.zk-servers",
       "type": "java.lang.String",
-      "description": "ZooKeeper服务器地址，格式：'host1:port1,host2:port2'，空字符串表示单机模式",
-      "sourceType": "tenbeggar.github.io.canal.CanalProperties$CanalConfig",
-      "defaultValue": ""
+      "description": "ZooKeeper 服务器地址(集群模式)，格式：'host1:port1,host2:port2'，空字符串表示单机模式",
+      "sourceType": "tenbeggar.github.io.canal.config.CanalClientProperties"
     },
     {
       "name": "simple-canal.clients.*.host",
       "type": "java.lang.String",
-      "description": "Canal服务器地址，单机模式时必填",
-      "sourceType": "tenbeggar.github.io.canal.CanalProperties$CanalConfig",
+      "description": "Canal 服务器地址(单机模式)",
+      "sourceType": "tenbeggar.github.io.canal.config.CanalClientProperties",
       "defaultValue": "127.0.0.1"
     },
     {
       "name": "simple-canal.clients.*.port",
       "type": "java.lang.Integer",
-      "description": "Canal服务器端口，单机模式时必填，范围1-65535",
-      "sourceType": "tenbeggar.github.io.canal.CanalProperties$CanalConfig",
+      "description": "Canal 服务器端口(单机模式)",
+      "sourceType": "tenbeggar.github.io.canal.config.CanalClientProperties",
       "defaultValue": 11111
     },
     {
       "name": "simple-canal.clients.*.destination",
       "type": "java.lang.String",
-      "description": "Canal实例名，不能为空",
-      "sourceType": "tenbeggar.github.io.canal.CanalProperties$CanalConfig"
+      "description": "Canal 实例名，必填",
+      "sourceType": "tenbeggar.github.io.canal.config.CanalClientProperties"
     },
     {
       "name": "simple-canal.clients.*.username",
       "type": "java.lang.String",
-      "description": "Canal用户名",
-      "sourceType": "tenbeggar.github.io.canal.CanalProperties$CanalConfig",
-      "defaultValue": "canal"
+      "description": "Canal 用户名",
+      "sourceType": "tenbeggar.github.io.canal.config.CanalClientProperties",
+      "defaultValue": ""
     },
     {
       "name": "simple-canal.clients.*.password",
       "type": "java.lang.String",
-      "description": "Canal密码",
-      "sourceType": "tenbeggar.github.io.canal.CanalProperties$CanalConfig",
-      "defaultValue": "canal"
+      "description": "Canal 密码",
+      "sourceType": "tenbeggar.github.io.canal.config.CanalClientProperties",
+      "defaultValue": ""
     },
     {
       "name": "simple-canal.clients.*.subscribe",
       "type": "java.lang.String",
-      "description": "订阅的数据库表，格式：'database.table'，多个用逗号分隔，为空时订阅所有",
-      "sourceType": "tenbeggar.github.io.canal.CanalProperties$CanalConfig",
+      "description": "订阅的数据库表，支持正则表达式，多个用逗号分隔",
+      "sourceType": "tenbeggar.github.io.canal.config.CanalClientProperties",
       "defaultValue": ".*\\..*"
     },
     {
       "name": "simple-canal.clients.*.batch-size",
       "type": "java.lang.Integer",
-      "description": "批量获取数量，必须大于0",
-      "sourceType": "tenbeggar.github.io.canal.CanalProperties$CanalConfig",
+      "description": "批量获取数量，必须大于 0，CanalClient 每次拿够 batch-size 条记录或者超过 timeout 时间才返回获取到的记录",
+      "sourceType": "tenbeggar.github.io.canal.config.CanalClientProperties",
       "defaultValue": 1000
     },
     {
       "name": "simple-canal.clients.*.timeout",
       "type": "java.lang.Long",
-      "description": "超时时间(毫秒)，0表示阻塞直到拿到batch-size条记录",
-      "sourceType": "tenbeggar.github.io.canal.CanalProperties$CanalConfig",
+      "description": "获取超时时间(毫秒)，如果 timeout=0，则阻塞至拿到 batch-size 记录才返回",
+      "sourceType": "tenbeggar.github.io.canal.config.CanalClientProperties",
       "defaultValue": 1000
     },
     {
       "name": "simple-canal.clients.*.reconnect-count",
       "type": "java.lang.Integer",
-      "description": "连接失败重试次数，-1表示无限重连",
-      "sourceType": "tenbeggar.github.io.canal.CanalProperties$CanalConfig",
+      "description": "失败重连次数，-1 表示一直重连且每次重连间隔 reconnect-min-interval",
+      "sourceType": "tenbeggar.github.io.canal.config.CanalClientProperties",
       "defaultValue": -1
     },
     {
       "name": "simple-canal.clients.*.reconnect-min-interval",
       "type": "java.lang.Long",
-      "description": "最小重连间隔(毫秒)",
-      "sourceType": "tenbeggar.github.io.canal.CanalProperties$CanalConfig",
-      "defaultValue": 5000
+      "description": "最小重连间隔(毫秒)，必须大于等于 0，每次重连间隔为 reconnect-min-interval*2^(n-1)，最大不过 reconnect-max-interval",
+      "sourceType": "tenbeggar.github.io.canal.config.CanalClientProperties",
+      "defaultValue": 3000
     },
     {
       "name": "simple-canal.clients.*.reconnect-max-interval",
       "type": "java.lang.Long",
-      "description": "最大重连间隔(毫秒)，必须大于等于最小重连间隔",
-      "sourceType": "tenbeggar.github.io.canal.CanalProperties$CanalConfig",
+      "description": "最大重连间隔(毫秒)，必须大于最小重连间隔",
+      "sourceType": "tenbeggar.github.io.canal.config.CanalClientProperties",
       "defaultValue": 60000
-    },
-    {
-      "name": "simple-canal.message-processor",
-      "type": "tenbeggar.github.io.canal.CanalProperties$MessageProcessorConfig",
-      "description": "消息处理器配置",
-      "sourceType": "tenbeggar.github.io.canal.CanalProperties"
-    },
-    {
-      "name": "simple-canal.message-processor.retry-count",
-      "type": "java.lang.Integer",
-      "description": "处理器执行失败重试次数，必须大于等于1",
-      "sourceType": "tenbeggar.github.io.canal.CanalProperties$MessageProcessorConfig",
-      "defaultValue": 1
     }
   ]
 }

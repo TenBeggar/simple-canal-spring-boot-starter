@@ -7,5 +7,7 @@ import java.lang.annotation.*;
 @Target({ElementType.FIELD, ElementType.ANNOTATION_TYPE})
 public @interface TableField {
 
-    String value();
+    String value() default "";
+
+    boolean exist() default true;
 }

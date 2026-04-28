@@ -1,8 +1,8 @@
 package tenbeggar.github.io.canal.handler;
 
-import tenbeggar.github.io.canal.utils.CanalMessageType;
+import tenbeggar.github.io.canal.utils.CanalMessage;
 
 public interface CanalMessageHandler<T> {
 
-    void process(CanalMessageType canalMessageType, T beforeEntity, T afterEntity);
+    void process(CanalMessage canalMessage, CanalMessageContext<T> canalMessageContext) throws Throwable;
 }
