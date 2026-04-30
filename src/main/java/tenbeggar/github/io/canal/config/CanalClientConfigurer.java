@@ -8,6 +8,7 @@ import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.convert.ConversionService;
 import org.springframework.util.CollectionUtils;
 import tenbeggar.github.io.canal.annotation.TableName;
+import tenbeggar.github.io.canal.convert.CanalConversionServiceFactory;
 import tenbeggar.github.io.canal.handler.CanalMessageHandler;
 import tenbeggar.github.io.canal.handler.CanalMessageHandlerException;
 import tenbeggar.github.io.canal.interceptor.CanalMessageHandlerInterceptorRegistry;
@@ -19,16 +20,90 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+/**
+ * Canal 客户端配置器
+ * <p>
+ * 实现 Spring 的 {@link SmartLifecycle} 接口，管理 Canal 客户端的生命周期。
+ * 负责：
+ * <ul>
+ *     <li>创建并配置 Canal 客户端实例</li>
+ *     <li>将消息处理器按客户端分组</li>
+ *     <li>管理所有 Canal 客户端的启动和停止</li>
+ * </ul>
+ * </p>
+ *
+ * @author TenBeggar
+ * @since 1.0.0
+ */
 public class CanalClientConfigurer implements SmartLifecycle {
 
     private static final Logger log = LoggerFactory.getLogger(CanalClientConfigurer.class);
 
+    /**
+     * 管理的 Canal 客户端列表
+     */
     private final List<CanalClient> canalClients = new ArrayList<>();
 
+    /**
+     * 添加 Canal 客户端
+     *
+     * @param canalClient Canal 客户端
+     */
     public void addCanalClient(CanalClient canalClient) {
-        this.canalClients.add(canalClient);
+        canalClients.add(canalClient);
     }
 
+    /**
+     * 创建 Canal 客户端配置器（使用默认拦截器注册表和转换服务）
+     *
+     * @param canalProperties      Canal 配置
+     * @param canalMessageHandlers 消息处理器列表
+     * @return Canal 客户端配置器
+     */
+    public static CanalClientConfigurer create(CanalProperties canalProperties, List<CanalMessageHandler> canalMessageHandlers) {
+        return CanalClientConfigurer.create(canalProperties, canalMessageHandlers,
+                new CanalMessageHandlerInterceptorRegistry(), CanalConversionServiceFactory.create());
+    }
+
+    /**
+     * 创建 Canal 客户端配置器（使用默认转换服务）
+     *
+     * @param canalProperties                        Canal 配置
+     * @param canalMessageHandlers                   消息处理器列表
+     * @param canalMessageHandlerInterceptorRegistry 拦截器注册表
+     * @return Canal 客户端配置器
+     */
+    public static CanalClientConfigurer create(CanalProperties canalProperties,
+                                               List<CanalMessageHandler> canalMessageHandlers,
+                                               CanalMessageHandlerInterceptorRegistry canalMessageHandlerInterceptorRegistry) {
+        return CanalClientConfigurer.create(canalProperties, canalMessageHandlers,
+                canalMessageHandlerInterceptorRegistry, CanalConversionServiceFactory.create());
+    }
+
+    /**
+     * 创建 Canal 客户端配置器（使用默认拦截器注册表）
+     *
+     * @param canalProperties      Canal 配置
+     * @param canalMessageHandlers 消息处理器列表
+     * @param conversionService    类型转换服务
+     * @return Canal 客户端配置器
+     */
+    public static CanalClientConfigurer create(CanalProperties canalProperties,
+                                               List<CanalMessageHandler> canalMessageHandlers,
+                                               ConversionService conversionService) {
+        return CanalClientConfigurer.create(canalProperties, canalMessageHandlers,
+                new CanalMessageHandlerInterceptorRegistry(), conversionService);
+    }
+
+    /**
+     * 创建 Canal 客户端配置器（完整参数）
+     *
+     * @param canalProperties                        Canal 配置
+     * @param canalMessageHandlers                   消息处理器列表
+     * @param canalMessageHandlerInterceptorRegistry 拦截器注册表
+     * @param conversionService                      类型转换服务
+     * @return Canal 客户端配置器
+     */
     public static CanalClientConfigurer create(CanalProperties canalProperties,
                                                List<CanalMessageHandler> canalMessageHandlers,
                                                CanalMessageHandlerInterceptorRegistry canalMessageHandlerInterceptorRegistry,
@@ -86,6 +161,16 @@ public class CanalClientConfigurer implements SmartLifecycle {
         return canalClientConfigurer;
     }
 
+    /**
+     * 将消息处理器按 Canal 客户端名称分组
+     * <p>
+     * 从处理器的泛型参数中获取实体类，然后读取 @TableName 注解获取客户端名称，
+     * 最后按客户端名称分组。未指定客户端名称的处理器会被添加到所有客户端。
+     * </p>
+     *
+     * @param canalMessageHandlers 消息处理器列表
+     * @return 按客户端名称分组的处理器映射
+     */
     private static Map<String, List<CanalMessageHandler>> toCanalMessageHandlerMap(List<CanalMessageHandler> canalMessageHandlers) {
         Map<String, List<CanalMessageHandler>> canalMessageHandlerGroupingByClientName = canalMessageHandlers.stream().collect(Collectors.groupingBy(canalMessageHandler -> {
             ResolvableType customCanalMessageHandler = ResolvableType.forInstance(canalMessageHandler).as(CanalMessageHandler.class);
@@ -114,22 +199,44 @@ public class CanalClientConfigurer implements SmartLifecycle {
         return canalMessageHandlerMap;
     }
 
+    /**
+     * 启动所有 Canal 客户端
+     * <p>
+     * Spring 容器启动完成后自动调用
+     * </p>
+     */
     @Override
     public void start() {
-        this.canalClients.forEach(CanalClient::start);
+        canalClients.forEach(CanalClient::start);
     }
 
+    /**
+     * 停止所有 Canal 客户端
+     * <p>
+     * Spring 容器关闭时自动调用
+     * </p>
+     */
     @Override
     public void stop() {
-        this.canalClients.forEach(CanalClient::stop);
+        canalClients.forEach(CanalClient::stop);
     }
 
+    /**
+     * 检查 Canal 客户端是否正在运行
+     *
+     * @return 只要有一个客户端在运行就返回 true
+     */
     @Override
     public boolean isRunning() {
-        return this.canalClients.stream().anyMatch(CanalClient::isRunning);
+        return canalClients.stream().anyMatch(CanalClient::isRunning);
     }
 
+    /**
+     * 获取所有 Canal 客户端
+     *
+     * @return Canal 客户端列表
+     */
     public List<CanalClient> getCanalClients() {
-        return this.canalClients;
+        return canalClients;
     }
 }

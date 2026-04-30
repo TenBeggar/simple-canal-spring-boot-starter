@@ -3,43 +3,22 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.5.12-brightgreen.svg)](https://spring.io/projects/spring-boot)
 [![Java](https://img.shields.io/badge/Java-17-blue.svg)](https://www.oracle.com/java/)
+[![Canal](https://img.shields.io/badge/Canal-1.1.8-orange.svg)](https://github.com/alibaba/canal)
 
-一个简单易用的 Spring Boot Starter，用于集成 Alibaba Canal 数据库变更数据捕获 (CDC) 功能。
+一个简单易用的 Spring Boot Starter，用于集成 [Alibaba Canal](https://github.com/alibaba/canal) 数据库变更数据捕获 (CDC)
+功能。
 
 ## 特性
 
 - 🚀 **开箱即用**：基于 Spring Boot 自动配置，零代码集成
 - 🔧 **灵活配置**：支持单机模式和 ZooKeeper 集群模式
-- ⚡ **高性能**：不同表的消息并行处理，同一表消息顺序处理
+- ⚡  **高性能**：不同表的消息并行处理，同一表消息顺序处理
 - 🔄 **自动重连**：内置智能重连机制，支持指数退避策略
-- 📊 **对象池**：使用 Apache Commons Pool2 优化内存使用
-- 🏷️ **注解支持**：`@TableName`注解简化表名映射，支持多客户端
+- 📊 **对象池**：使用 Apache Commons Pool2 复用消息对象，优化内存使用
+- 🏷️ **注解支持**：`@TableName`注解简化表名映射，支持多客户端，`@TableField`自定义字段映射，自动驼峰下划线转换
 - 🎯 **简化API**：`SimpleCanalMessageHandler`提供`insert/update/delete`分方法处理
 - 🛡️ **拦截器链**：支持自定义拦截器，实现`preHandle/postHandle/onError`钩子
-- 🔄 **类型转换**：内置 String 到 LocalDate/LocalDateTime/LocalTime 自动转换
-- 🔧 **字段映射**：自动驼峰下划线转换，支持`@TableField`自定义映射
-
-## 版本说明
-
-当前版本：**2.0.0**
-
-### 2.0.0 更新内容
-
-- ✨ 新增`SimpleCanalMessageHandler`简化消息处理
-- ✨ 新增完整的拦截器链支持 (`CanalMessageHandlerInterceptor`)
-- ✨ 增强`@TableName`注解，支持指定 CanalClient(`canalClientName`) 接收消息
-- ✨ 增强`@TableField`注解，支持忽略字段`exist=false`
-- ✨ 内置类型转换器，支持 LocalDate/LocalDateTime/LocalTime
-- ✨ 使用 MethodHandles/VarHandles 优化反射性能
-- 🗑️ 移除`CanalMessageFailureProcessor`失败处理器
-- 📦 重构包结构，优化代码组织
-
-### 从 1.x 升级
-
-1. 更新依赖版本到`2.0.0`
-2. 处理器建议实现`SimpleCanalMessageHandler`替代`CanalMessageHandler`
-3. `@TableName`注解新增`canalClientName`属性，用于多客户端场景
-4. 失败处理逻辑改用拦截器实现
+- 🔄 **类型转换**：支持自定义类型转换器，内置`String → LocalDate/LocalDateTime/LocalTime`转换器
 
 ## 快速开始
 
@@ -65,7 +44,7 @@
 <dependency>
     <groupId>io.github.tenbeggar</groupId>
     <artifactId>simple-canal-spring-boot-starter</artifactId>
-    <version>2.0.0</version>
+    <version>2.0.1</version>
 </dependency>
 ```
 
@@ -280,6 +259,8 @@ public class SimpleCanalConfig {
 | `reconnect-min-interval` | Long    | `3000`      | 最小重连间隔(毫秒)，必须大于等于 0，每次重连间隔为 reconnect-min-interval*2^(n-1)，最大不过 reconnect-max-interval |
 | `reconnect-max-interval` | Long    | `60000`     | 最大重连间隔(毫秒)，必须大于最小重连间隔                                                                  |
 
+> **注意**：重连间隔策略为 `reconnect-min-interval * 2^(n-1)`，最大不超过 `reconnect-max-interval`
+
 ## 架构设计
 
 ### 核心组件
@@ -340,13 +321,31 @@ Canal Server → CanalClient → ParallelCanalMessageProcessor
 
 ## 版本历史
 
-- **2.0.0** (2026-04-24):
-    - 新增 SimpleCanalMessageHandler 简化API
-    - 新增完整的拦截器链支持
-    - 增强 @TableName 注解，支持 canalClientName
-    - 增强 @TableField 注解，支持 exist
-    - 内置类型转换器
-    - 性能优化和重构
+当前版本：**2.0.1**
+
+### 2.0.1 (2026-04-30)
+
+- 📝 完善 JavaDoc 文档，提升代码可读性
+- ⚡ 优化`ParallelCanalMessageProcessor`资源关闭
+- 🐛 修复异常处理顺序问题
+
+### 2.0.0 (2026-04-24)
+
+- ✨ 新增`SimpleCanalMessageHandler`简化消息处理
+- ✨ 新增完整的拦截器链支持 (`CanalMessageHandlerInterceptor`)
+- ⚡ 增强`@TableName`注解，支持指定 CanalClient(`canalClientName`) 接收消息
+- ⚡ 增强`@TableField`注解，支持忽略字段`exist=false`
+- ✨ 内置类型转换器，支持 LocalDate/LocalDateTime/LocalTime
+- ✨ 使用 MethodHandles/VarHandles 优化反射性能
+- 🗑️ 移除`CanalMessageFailureProcessor`失败处理器
+- 📦 重构包结构，优化代码组织
+
+### 从 1.x 升级
+
+1. 更新依赖版本到`2.0.1`
+2. 处理器建议实现`SimpleCanalMessageHandler`替代`CanalMessageHandler`
+3. `@TableName`注解新增`canalClientName`属性，用于多客户端场景
+4. 失败处理逻辑改用拦截器实现
 
 - **1.0.0** (2026-04-20): 初始版本发布
 

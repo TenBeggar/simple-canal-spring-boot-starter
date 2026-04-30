@@ -29,22 +29,22 @@ public class CanalMessageHandlerInterceptorRegistration {
     }
 
     public CanalMessageHandlerInterceptorRegistration addCanalClientNames(String... canalClientNames) {
-        this.includeCanalClientNames.addAll(Arrays.asList(canalClientNames));
+        includeCanalClientNames.addAll(Arrays.asList(canalClientNames));
         return this;
     }
 
     public CanalMessageHandlerInterceptorRegistration excludeCanalClientNames(String... canalClientNames) {
-        this.excludeCanalClientNames.addAll(Arrays.asList(canalClientNames));
+        excludeCanalClientNames.addAll(Arrays.asList(canalClientNames));
         return this;
     }
 
     public CanalMessageHandlerInterceptorRegistration addDatabaseTableNames(String... databaseTableNames) {
-        this.includeDatabaseTableNames.addAll(Arrays.asList(databaseTableNames));
+        includeDatabaseTableNames.addAll(Arrays.asList(databaseTableNames));
         return this;
     }
 
     public CanalMessageHandlerInterceptorRegistration excludeDatabaseTableNames(String... databaseTableNames) {
-        this.excludeDatabaseTableNames.addAll(Arrays.asList(databaseTableNames));
+        excludeDatabaseTableNames.addAll(Arrays.asList(databaseTableNames));
         return this;
     }
 

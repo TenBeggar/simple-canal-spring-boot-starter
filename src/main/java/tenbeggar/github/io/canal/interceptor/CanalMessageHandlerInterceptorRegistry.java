@@ -10,7 +10,7 @@ public class CanalMessageHandlerInterceptorRegistry {
 
     public CanalMessageHandlerInterceptorRegistration addCanalMessageHandlerInterceptor(CanalMessageHandlerInterceptor canalMessageHandlerInterceptor) {
         CanalMessageHandlerInterceptorRegistration canalMessageHandlerInterceptorRegistration = new CanalMessageHandlerInterceptorRegistration(canalMessageHandlerInterceptor);
-        this.canalMessageHandlerInterceptorRegistrations.add(canalMessageHandlerInterceptorRegistration);
+        canalMessageHandlerInterceptorRegistrations.add(canalMessageHandlerInterceptorRegistration);
         return canalMessageHandlerInterceptorRegistration;
     }
 

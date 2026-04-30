@@ -94,25 +94,26 @@ public class CanalMessageHandlerAdapter<T> {
     }
 
     public void process(CanalMessage canalMessage) {
-        if (this.canalMessageHandlerExecutionChain == null) {
+        if (canalMessageHandlerExecutionChain == null) {
             try {
-                this.canalMessageHandler.process(canalMessage, this.canalMessageContext);
-            } catch (Throwable ignored) {
+                canalMessageHandler.process(canalMessage, canalMessageContext);
+            } catch (Throwable error) {
+                throw new RuntimeException(error);
             }
             return;
         }
         try {
             // 前置处理
-            if (!this.canalMessageHandlerExecutionChain.applyPreHandle(canalMessage, this.canalMessageContext)) {
+            if (!canalMessageHandlerExecutionChain.applyPreHandle(canalMessage, canalMessageContext)) {
                 return;
             }
             // 业务处理
-            this.canalMessageHandler.process(canalMessage, this.canalMessageContext);
+            canalMessageHandler.process(canalMessage, canalMessageContext);
             // 后置处理
-            this.canalMessageHandlerExecutionChain.applyPostHandle(canalMessage, this.canalMessageContext);
+            canalMessageHandlerExecutionChain.applyPostHandle(canalMessage, canalMessageContext);
         } catch (Throwable error) {
             // 异常处理
-            this.canalMessageHandlerExecutionChain.applyOnError(canalMessage, this.canalMessageContext, error);
+            canalMessageHandlerExecutionChain.applyOnError(canalMessage, canalMessageContext, error);
             throw new RuntimeException(error);
         }
     }

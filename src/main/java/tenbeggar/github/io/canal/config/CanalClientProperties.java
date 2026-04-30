@@ -2,6 +2,16 @@ package tenbeggar.github.io.canal.config;
 
 import jakarta.validation.constraints.*;
 
+/**
+ * 单个 Canal 客户端的配置属性
+ * <p>
+ * 支持单机模式和 Zookeeper 集群模式，配置连接参数、订阅规则、
+ * 批量获取大小、超时时间、重连策略等
+ * </p>
+ *
+ * @author TenBeggar
+ * @since 1.0.0
+ */
 public class CanalClientProperties {
 
     /**

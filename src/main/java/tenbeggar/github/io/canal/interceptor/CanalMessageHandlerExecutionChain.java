@@ -19,7 +19,7 @@ public class CanalMessageHandlerExecutionChain {
     public boolean applyPreHandle(CanalMessage canalMessage, CanalMessageContext canalMessageContext) {
         String canalClientName = canalMessageContext.canalClientName();
         String databaseTableName = canalMessageContext.databaseTableName();
-        for (CanalMessageHandlerInterceptorRegistration canalMessageHandlerInterceptorRegistration : this.canalMessageHandlerInterceptorRegistrations) {
+        for (CanalMessageHandlerInterceptorRegistration canalMessageHandlerInterceptorRegistration : canalMessageHandlerInterceptorRegistrations) {
             if (!canalMessageHandlerInterceptorRegistration.matches(canalClientName, databaseTableName)) {
                 return false;
             }
@@ -33,7 +33,7 @@ public class CanalMessageHandlerExecutionChain {
     public void applyPostHandle(CanalMessage canalMessage, CanalMessageContext canalMessageContext) {
         String canalClientName = canalMessageContext.canalClientName();
         String databaseTableName = canalMessageContext.databaseTableName();
-        for (CanalMessageHandlerInterceptorRegistration canalMessageHandlerInterceptorRegistration : this.canalMessageHandlerInterceptorRegistrations) {
+        for (CanalMessageHandlerInterceptorRegistration canalMessageHandlerInterceptorRegistration : canalMessageHandlerInterceptorRegistrations) {
             if (!canalMessageHandlerInterceptorRegistration.matches(canalClientName, databaseTableName)) {
                 return;
             }
@@ -44,7 +44,7 @@ public class CanalMessageHandlerExecutionChain {
     public void applyOnError(CanalMessage canalMessage, CanalMessageContext canalMessageContext, Throwable error) {
         String canalClientName = canalMessageContext.canalClientName();
         String databaseTableName = canalMessageContext.databaseTableName();
-        for (CanalMessageHandlerInterceptorRegistration canalMessageHandlerInterceptorRegistration : this.canalMessageHandlerInterceptorRegistrations) {
+        for (CanalMessageHandlerInterceptorRegistration canalMessageHandlerInterceptorRegistration : canalMessageHandlerInterceptorRegistrations) {
             if (!canalMessageHandlerInterceptorRegistration.matches(canalClientName, databaseTableName)) {
                 return;
             }

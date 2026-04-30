@@ -2,6 +2,7 @@ package tenbeggar.github.io.canal.processor;
 
 import com.alibaba.otter.canal.protocol.CanalEntry;
 import com.alibaba.otter.canal.protocol.Message;
+import jakarta.annotation.Nonnull;
 import org.springframework.core.convert.ConversionService;
 import org.springframework.util.CollectionUtils;
 import tenbeggar.github.io.canal.config.CanalClientProperties;
@@ -14,9 +15,7 @@ import tenbeggar.github.io.canal.utils.CanalMessagePool;
 import tenbeggar.github.io.canal.utils.CanalMessageType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.DisposableBean;
 
-import javax.annotation.Nonnull;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -25,28 +24,76 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Collectors;
 
 /**
- * 并行处理Canal消息的处理总线
- * 不同表的消息可以并行处理，同一表的消息保持顺序处理
+ * 并行处理 Canal 消息的处理器
+ * <p>
+ * 核心策略：
+ * <ul>
+ *     <li>不同表的消息可以并行处理，互不阻塞</li>
+ *     <li>同一表的消息保持顺序处理，确保数据一致性</li>
+ *     <li>使用对象池复用 CanalMessage 对象，减少 GC 压力</li>
+ * </ul>
+ * </p>
+ *
+ * @author TenBeggar
+ * @since 1.0.0
  */
-public class ParallelCanalMessageProcessor implements CanalMessageProcessor, DisposableBean {
+public class ParallelCanalMessageProcessor implements CanalMessageProcessor {
 
     private final Logger log = LoggerFactory.getLogger(ParallelCanalMessageProcessor.class);
 
+    /**
+     * Canal 客户端配置
+     */
     private final CanalClientProperties canalClientProperties;
+
+    /**
+     * Canal 消息处理器列表
+     */
     private final List<CanalMessageHandler> canalMessageHandlers;
+
+    /**
+     * 拦截器注册表
+     */
     private final CanalMessageHandlerInterceptorRegistry canalMessageHandlerInterceptorRegistry;
+
+    /**
+     * 拦截器执行链
+     */
     private final CanalMessageHandlerExecutionChain canalMessageHandlerExecutionChain;
 
+    /**
+     * 类型转换服务
+     */
     private final ConversionService conversionService;
 
+    /**
+     * 消息处理器适配器列表
+     */
     private final List<CanalMessageHandlerAdapter> canalMessageHandlerAdapters;
+
+    /**
+     * 按数据库表名分组的处理器适配器映射
+     */
     private final Map<String, List<CanalMessageHandlerAdapter>> databaseTableCanalMessageProcessorAdapterMap;
 
-    // 线程池配置
+    /**
+     * 并行处理的线程池，每个表分配一个线程
+     */
     private final ExecutorService executorService;
-    // 对象池配置
+
+    /**
+     * CanalMessage 对象池
+     */
     private final CanalMessagePool canalMessagePool;
 
+    /**
+     * 构造并行消息处理器
+     *
+     * @param canalClientProperties                  Canal 客户端配置
+     * @param canalMessageHandlers                   消息处理器列表
+     * @param canalMessageHandlerInterceptorRegistry 拦截器注册表
+     * @param conversionService                      类型转换服务
+     */
     public ParallelCanalMessageProcessor(CanalClientProperties canalClientProperties, List<CanalMessageHandler> canalMessageHandlers, CanalMessageHandlerInterceptorRegistry canalMessageHandlerInterceptorRegistry, ConversionService conversionService) {
         if (canalClientProperties == null) {
             throw new CanalMessageProcessorException("simple-canal.clients cannot be empty, please configure at least one client");
@@ -88,6 +135,15 @@ public class ParallelCanalMessageProcessor implements CanalMessageProcessor, Dis
         log.info("ParallelCanalMessageProcessor initialized with thread pool={}", poolSize);
     }
 
+    /**
+     * 处理来自 Canal 服务器的消息
+     * <p>
+     * 解析消息条目，按数据库表名分组，然后为每个表提交独立的处理任务，
+     * 等待所有任务完成后归还对象到对象池
+     * </p>
+     *
+     * @param message Canal 原始消息
+     */
     @Override
     public void processMessage(Message message) {
         List<CanalMessage> canalMessages = parseEntries(message.getEntries());
@@ -115,11 +171,11 @@ public class ParallelCanalMessageProcessor implements CanalMessageProcessor, Dis
         // 等待所有表处理完成
         try {
             CompletableFuture.allOf(completableFutures.toArray(new CompletableFuture[0])).get();
+        } catch (ExecutionException e) {
+            throw new CanalMessageProcessorException("Parallel processing failed", e);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new CanalMessageProcessorException("Parallel processing interrupted", e);
-        } catch (ExecutionException e) {
-            throw new CanalMessageProcessorException("Parallel processing failed", e);
         } finally {
             canalMessagePool.returnObject(canalMessages);
             log.debug("CanalMessagePool refund object size = {}", canalMessages);
@@ -128,6 +184,12 @@ public class ParallelCanalMessageProcessor implements CanalMessageProcessor, Dis
 
     /**
      * 处理单个表的所有消息
+     * <p>
+     * 为指定表的所有消息顺序执行处理器，确保同一表的消息顺序处理
+     * </p>
+     *
+     * @param databaseTableName 数据库表名
+     * @param canalMessages     该表的所有待处理消息
      */
     private void databaseTableProcessTask(String databaseTableName, List<CanalMessage> canalMessages) {
         log.debug("Processing messages for databaseTableName: {}, count={}", databaseTableName, canalMessages.size());
@@ -145,7 +207,13 @@ public class ParallelCanalMessageProcessor implements CanalMessageProcessor, Dis
     }
 
     /**
-     * 解析Canal条目为CanalMessage列表
+     * 解析 Canal 条目为 CanalMessage 列表
+     * <p>
+     * 跳过事务开始和结束条目，只处理行数据变更
+     * </p>
+     *
+     * @param entries Canal 原始条目列表
+     * @return 解析后的 CanalMessage 列表
      */
     private List<CanalMessage> parseEntries(List<CanalEntry.Entry> entries) {
         List<CanalMessage> canalMessages = new ArrayList<>();
@@ -178,7 +246,16 @@ public class ParallelCanalMessageProcessor implements CanalMessageProcessor, Dis
     }
 
     /**
-     * 构建CanalMessage对象
+     * 从原始数据构建 CanalMessage 对象
+     * <p>
+     * 从对象池获取一个空对象，然后填充数据库、表名、事件类型和列数据
+     * </p>
+     *
+     * @param entry     Canal 条目
+     * @param eventType 事件类型
+     * @param rowData   行数据
+     * @return 构建好的 CanalMessage 对象
+     * @throws Exception 对象池获取异常
      */
     private CanalMessage buildCanalMessage(CanalEntry.Entry entry, CanalEntry.EventType eventType, CanalEntry.RowData rowData) throws Exception {
         CanalMessage canalMessage = null;
@@ -212,16 +289,18 @@ public class ParallelCanalMessageProcessor implements CanalMessageProcessor, Dis
         return canalMessage;
     }
 
-
     /**
-     * 关闭线程池
+     * 关闭处理器，释放资源
+     * <p>
+     * 优雅关闭线程池，等待任务完成或超时后强制关闭
+     * </p>
      */
     @Override
-    public void destroy() {
+    public void close() {
         log.info("ParallelCanalMessageProcessor thread pool shutting down...");
         executorService.shutdown();
         try {
-            if (!executorService.awaitTermination(5, TimeUnit.SECONDS)) {
+            if (!executorService.awaitTermination(30 * 1000, TimeUnit.MILLISECONDS)) {
                 executorService.shutdownNow();
             }
         } catch (InterruptedException e) {
@@ -233,7 +312,9 @@ public class ParallelCanalMessageProcessor implements CanalMessageProcessor, Dis
 
     /**
      * 并行表处理线程工厂
-     * 为每个表的Canal消息创建专用处理线程，确保不同表的消息可以并行处理
+     * <p>
+     * 为每个表的 Canal 消息创建专用处理线程，确保不同表的消息可以并行处理
+     * </p>
      */
     private static class ParallelTableProcessThreadFactory implements ThreadFactory {
         private final AtomicInteger threadNumber = new AtomicInteger(1);
@@ -242,7 +323,7 @@ public class ParallelCanalMessageProcessor implements CanalMessageProcessor, Dis
         @Override
         public Thread newThread(@Nonnull Runnable runnable) {
             Thread thread = new Thread(runnable, namePrefix + threadNumber.getAndIncrement());
-            thread.setDaemon(false);
+            thread.setDaemon(true);
             thread.setPriority(Thread.NORM_PRIORITY);
             return thread;
         }

@@ -5,6 +5,16 @@ import org.slf4j.LoggerFactory;
 import tenbeggar.github.io.canal.handler.CanalMessageContext;
 import tenbeggar.github.io.canal.utils.CanalMessage;
 
+/**
+ * 日志记录拦截器
+ * <p>
+ * 在消息处理前、处理后和发生异常时记录日志，
+ * 默认使用 DEBUG 级别，异常使用 ERROR 级别
+ * </p>
+ *
+ * @author TenBeggar
+ * @since 2.0.0
+ */
 public class LoggingCanalMessageHandlerInterceptor implements CanalMessageHandlerInterceptor {
 
     private final Logger log = LoggerFactory.getLogger(LoggingCanalMessageHandlerInterceptor.class);
