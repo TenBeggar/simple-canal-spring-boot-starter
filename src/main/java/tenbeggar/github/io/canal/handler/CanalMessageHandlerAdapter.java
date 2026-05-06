@@ -17,6 +17,20 @@ import java.lang.reflect.Field;
 import java.util.HashMap;
 import java.util.Map;
 
+/**
+ * Canal 消息处理器适配器
+ * <p>
+ * 负责将原始 Canal 消息转换为实体对象并调用对应的消息处理器，
+ * 同时管理拦截器链的执行流程（前置处理 → 业务处理 → 后置处理 → 异常处理）。
+ * 通过注解 {@link tenbeggar.github.io.canal.annotation.TableName @TableName} 和
+ * {@link tenbeggar.github.io.canal.annotation.TableField @TableField} 解析实体映射关系，
+ * 使用 {@link java.lang.invoke.VarHandle} 优化反射性能。
+ * </p>
+ *
+ * @param <T> 对应的实体类型
+ * @author TenBeggar
+ * @since 2.0.0
+ */
 public class CanalMessageHandlerAdapter<T> {
 
     private final CanalMessageHandler<T> canalMessageHandler;
@@ -93,6 +107,11 @@ public class CanalMessageHandlerAdapter<T> {
         }
     }
 
+    /**
+     * 处理 Canal 消息，执行拦截器链和业务处理器
+     *
+     * @param canalMessage Canal 消息
+     */
     public void process(CanalMessage canalMessage) {
         if (canalMessageHandlerExecutionChain == null) {
             try {
@@ -111,13 +130,23 @@ public class CanalMessageHandlerAdapter<T> {
             canalMessageHandler.process(canalMessage, canalMessageContext);
             // 后置处理
             canalMessageHandlerExecutionChain.applyPostHandle(canalMessage, canalMessageContext);
-        } catch (Throwable error) {
+        } catch (Exception e) {
             // 异常处理
-            canalMessageHandlerExecutionChain.applyOnError(canalMessage, canalMessageContext, error);
-            throw new RuntimeException(error);
+            canalMessageHandlerExecutionChain.applyOnError(canalMessage, canalMessageContext, e);
+            throw new RuntimeException(e);
         }
     }
 
+    /**
+     * 驼峰命名转下划线命名
+     * <p>
+     * 使用正则表达式在小写字母后的大写字母前插入下划线，并转为小写。
+     * 例如：{@code createTime} → {@code create_time}
+     * </p>
+     *
+     * @param camelCase 驼峰命名字符串
+     * @return 下划线命名字符串
+     */
     public static String camelToSnakeRegex(String camelCase) {
         if (camelCase == null || camelCase.trim().isEmpty()) {
             return camelCase;

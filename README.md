@@ -323,6 +323,11 @@ Canal Server → CanalClient → ParallelCanalMessageProcessor
 
 当前版本：**2.0.1**
 
+### 2.0.2 (2026-05-06)
+
+- 🐛 修复拦截器链匹配逻辑错误
+- ♻️ 提取 CanalMessageParser 抽象类
+
 ### 2.0.1 (2026-04-30)
 
 - 📝 完善 JavaDoc 文档，提升代码可读性
@@ -332,8 +337,8 @@ Canal Server → CanalClient → ParallelCanalMessageProcessor
 ### 2.0.0 (2026-04-24)
 
 - ✨ 新增`SimpleCanalMessageHandler`简化消息处理
-- ✨ 新增完整的拦截器链支持 (`CanalMessageHandlerInterceptor`)
-- ⚡ 增强`@TableName`注解，支持指定 CanalClient(`canalClientName`) 接收消息
+- ✨ 新增完整的拦截器链支持`CanalMessageHandlerInterceptor`
+- ⚡ 增强`@TableName`注解，支持指定`canalClientName`接收消息
 - ⚡ 增强`@TableField`注解，支持忽略字段`exist=false`
 - ✨ 内置类型转换器，支持 LocalDate/LocalDateTime/LocalTime
 - ✨ 使用 MethodHandles/VarHandles 优化反射性能

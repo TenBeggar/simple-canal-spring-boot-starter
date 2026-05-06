@@ -1,6 +1,5 @@
 package tenbeggar.github.io.canal.processor;
 
-import com.alibaba.otter.canal.protocol.CanalEntry;
 import com.alibaba.otter.canal.protocol.Message;
 import jakarta.annotation.Nonnull;
 import org.springframework.core.convert.ConversionService;
@@ -11,8 +10,8 @@ import tenbeggar.github.io.canal.handler.CanalMessageHandlerAdapter;
 import tenbeggar.github.io.canal.interceptor.CanalMessageHandlerExecutionChain;
 import tenbeggar.github.io.canal.interceptor.CanalMessageHandlerInterceptorRegistry;
 import tenbeggar.github.io.canal.utils.CanalMessage;
+import tenbeggar.github.io.canal.utils.CanalMessageParser;
 import tenbeggar.github.io.canal.utils.CanalMessagePool;
-import tenbeggar.github.io.canal.utils.CanalMessageType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -87,6 +86,11 @@ public class ParallelCanalMessageProcessor implements CanalMessageProcessor {
     private final CanalMessagePool canalMessagePool;
 
     /**
+     * CanalMessage 消息解析器
+     */
+    private final CanalMessageParser canalMessageParser;
+
+    /**
      * 构造并行消息处理器
      *
      * @param canalClientProperties                  Canal 客户端配置
@@ -124,13 +128,21 @@ public class ParallelCanalMessageProcessor implements CanalMessageProcessor {
                 poolSize,
                 0L,
                 TimeUnit.MILLISECONDS,
-                new LinkedBlockingQueue<>(),
+                new SynchronousQueue<>(),
                 new ParallelTableProcessThreadFactory(),
-                new ThreadPoolExecutor.CallerRunsPolicy() // 队列满时由调用线程执行
+                new ThreadPoolExecutor.AbortPolicy()
         );
 
         // 创建对象池
         this.canalMessagePool = new CanalMessagePool(canalClientProperties.getBatchSize());
+
+        // 创建 CanalMessage 消息解析器
+        this.canalMessageParser = new CanalMessageParser() {
+            @Override
+            public CanalMessage newObject() throws Exception {
+                return canalMessagePool.borrowObject();
+            }
+        };
 
         log.info("ParallelCanalMessageProcessor initialized with thread pool={}", poolSize);
     }
@@ -146,7 +158,7 @@ public class ParallelCanalMessageProcessor implements CanalMessageProcessor {
      */
     @Override
     public void processMessage(Message message) {
-        List<CanalMessage> canalMessages = parseEntries(message.getEntries());
+        List<CanalMessage> canalMessages = canalMessageParser.parseEntries(message.getEntries());
 
         if (canalMessages.isEmpty()) {
             log.debug("No canal messages to process");
@@ -204,89 +216,6 @@ public class ParallelCanalMessageProcessor implements CanalMessageProcessor {
         canalMessageHandlerAdapters.forEach(canalMessageHandlerAdapter ->
                 canalMessages.forEach(canalMessageHandlerAdapter::process)
         );
-    }
-
-    /**
-     * 解析 Canal 条目为 CanalMessage 列表
-     * <p>
-     * 跳过事务开始和结束条目，只处理行数据变更
-     * </p>
-     *
-     * @param entries Canal 原始条目列表
-     * @return 解析后的 CanalMessage 列表
-     */
-    private List<CanalMessage> parseEntries(List<CanalEntry.Entry> entries) {
-        List<CanalMessage> canalMessages = new ArrayList<>();
-
-        for (CanalEntry.Entry entry : entries) {
-            if (CanalEntry.EntryType.TRANSACTIONBEGIN.equals(entry.getEntryType())
-                    || CanalEntry.EntryType.TRANSACTIONEND.equals(entry.getEntryType())) {
-                continue;
-            }
-
-            if (CanalEntry.EntryType.ROWDATA.equals(entry.getEntryType())) {
-                try {
-                    CanalEntry.RowChange rowChange = CanalEntry.RowChange.parseFrom(entry.getStoreValue());
-                    CanalEntry.EventType eventType = rowChange.getEventType();
-
-                    // 组装行数据
-                    for (CanalEntry.RowData rowData : rowChange.getRowDatasList()) {
-                        CanalMessage canalMessage = buildCanalMessage(entry, eventType, rowData);
-                        if (canalMessage != null) {
-                            canalMessages.add(canalMessage);
-                        }
-                    }
-                } catch (Exception e) {
-                    throw new CanalMessageProcessorException("Parse canal entry error", e);
-                }
-            }
-        }
-
-        return canalMessages;
-    }
-
-    /**
-     * 从原始数据构建 CanalMessage 对象
-     * <p>
-     * 从对象池获取一个空对象，然后填充数据库、表名、事件类型和列数据
-     * </p>
-     *
-     * @param entry     Canal 条目
-     * @param eventType 事件类型
-     * @param rowData   行数据
-     * @return 构建好的 CanalMessage 对象
-     * @throws Exception 对象池获取异常
-     */
-    private CanalMessage buildCanalMessage(CanalEntry.Entry entry, CanalEntry.EventType eventType, CanalEntry.RowData rowData) throws Exception {
-        CanalMessage canalMessage = null;
-        switch (eventType) {
-            case INSERT -> {
-                canalMessage = canalMessagePool.borrowObject();
-                canalMessage.setDatabase(entry.getHeader().getSchemaName());
-                canalMessage.setTable(entry.getHeader().getTableName());
-                canalMessage.setExecuteTime(entry.getHeader().getExecuteTime());
-                canalMessage.setCanalMessageType(CanalMessageType.INSERT);
-                canalMessage.setAfterColumnMap(rowData.getAfterColumnsList());
-            }
-            case UPDATE -> {
-                canalMessage = canalMessagePool.borrowObject();
-                canalMessage.setDatabase(entry.getHeader().getSchemaName());
-                canalMessage.setTable(entry.getHeader().getTableName());
-                canalMessage.setExecuteTime(entry.getHeader().getExecuteTime());
-                canalMessage.setCanalMessageType(CanalMessageType.UPDATE);
-                canalMessage.setBeforeColumnMap(rowData.getBeforeColumnsList());
-                canalMessage.setAfterColumnMap(rowData.getAfterColumnsList());
-            }
-            case DELETE -> {
-                canalMessage = canalMessagePool.borrowObject();
-                canalMessage.setDatabase(entry.getHeader().getSchemaName());
-                canalMessage.setTable(entry.getHeader().getTableName());
-                canalMessage.setExecuteTime(entry.getHeader().getExecuteTime());
-                canalMessage.setCanalMessageType(CanalMessageType.DELETE);
-                canalMessage.setBeforeColumnMap(rowData.getBeforeColumnsList());
-            }
-        }
-        return canalMessage;
     }
 
     /**

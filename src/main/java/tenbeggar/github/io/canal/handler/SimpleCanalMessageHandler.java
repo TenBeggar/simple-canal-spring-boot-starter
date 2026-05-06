@@ -73,7 +73,7 @@ public interface SimpleCanalMessageHandler<T> extends CanalMessageHandler<T> {
                 }
             }
         } catch (Throwable t) {
-            throw new CanalMessageHandlerException(canalMessageContext.entityClass().getName() + " invoke constructor error", t);
+            throw new CanalMessageHandlerException(canalMessageContext.entityClass().getName() + " process error: " + canalMessage, t);
         }
     }
 

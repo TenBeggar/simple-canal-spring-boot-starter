@@ -20,7 +20,7 @@ public interface CanalMessageHandler<T> {
      *
      * @param canalMessage        Canal 消息，包含变更前后的数据
      * @param canalMessageContext 消息上下文，包含实体信息、转换服务等
-     * @throws Throwable 处理异常
+     * @throws Exception 处理异常
      */
-    void process(CanalMessage canalMessage, CanalMessageContext<T> canalMessageContext) throws Throwable;
+    void process(CanalMessage canalMessage, CanalMessageContext<T> canalMessageContext) throws Exception;
 }
