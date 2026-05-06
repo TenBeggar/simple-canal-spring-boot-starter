@@ -321,7 +321,7 @@ Canal Server → CanalClient → ParallelCanalMessageProcessor
 
 ## 版本历史
 
-当前版本：**2.0.1**
+当前版本：**2.0.2**
 
 ### 2.0.2 (2026-05-06)
 
