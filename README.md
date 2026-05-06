@@ -326,7 +326,7 @@ Canal Server → CanalClient → ParallelCanalMessageProcessor
 ### 2.0.2 (2026-05-06)
 
 - 🐛 修复拦截器链匹配逻辑错误
-- ♻️ 提取 CanalMessageParser 抽象类
+- ♻️ 提取`CanalMessageParser`抽象类
 
 ### 2.0.1 (2026-04-30)
 
